@@ -1,0 +1,63 @@
+@baseUrl = http://localhost:5081/peopleapi/v1
+@personId = 01000000-0000-0000-0000-000000000000
+
+### Count people
+GET {{baseUrl}}/people/count
+Accept: application/json
+
+### All people
+GET {{baseUrl}}/people
+Accept: application/json
+
+### One person
+GET {{baseUrl}}/people/{{personId}}
+Accept: application/json
+
+### Create person as JSON; imageUrl is managed through PersonImages.http
+POST {{baseUrl}}/people
+Content-Type: application/json
+
+{
+  "id": "{{personId}}",
+  "firstName": "Micky",
+  "lastName": "Mouse",
+  "email": "micky.mouse@example.org",
+  "phone": "+49 30 123456",
+  "imageUrl": null
+}
+
+### Update person data; the existing imageUrl is preserved
+PUT {{baseUrl}}/people/{{personId}}
+Content-Type: application/json
+
+{
+  "id": "{{personId}}",
+  "firstName": "Micky",
+  "lastName": "Mouse",
+  "email": "micky.mouse@example.org",
+  "phone": "+49 30 999999",
+  "imageUrl": null
+}
+
+### Updating Person data never removes the image
+PUT {{baseUrl}}/people/{{personId}}
+Content-Type: application/json
+
+{
+  "id": "{{personId}}",
+  "firstName": "Micky",
+  "lastName": "Mouse",
+  "email": "micky.mouse@example.org",
+  "phone": "+49 30 999999",
+  "imageUrl": null
+}
+
+### Delete person
+DELETE {{baseUrl}}/people/{{personId}}
+
+/*
+ * Lernziele und Didaktik
+ * ----------------------
+ * - POST und PUT senden genau ein JSON-Objekt.
+ * - imageUrl wird ausschließlich über PersonImages.http verwaltet.
+ */

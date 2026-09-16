@@ -1,0 +1,43 @@
+@baseUrl = http://localhost:5081/peopleapi/v1
+@personId = 01000000-0000-0000-0000-000000000000
+
+### 1. Create the Person as JSON; imageUrl is server-managed and stays null
+POST {{baseUrl}}/people
+Content-Type: application/json
+
+{
+  "id": "{{personId}}",
+  "firstName": "Micky",
+  "lastName": "Mouse",
+  "email": "micky.mouse@example.org",
+  "phone": "+49 30 123456",
+  "imageUrl": null
+}
+
+### 2. Upload or replace the Person image as multipart/form-data
+POST {{baseUrl}}/people/{{personId}}/image
+Content-Type: multipart/form-data; boundary=PeopleImageBoundary
+
+--PeopleImageBoundary
+Content-Disposition: form-data; name="file"; filename="test-image.png"
+Content-Type: image/png
+
+< ./test-image.png
+--PeopleImageBoundary--
+
+### 3. Read the Person and copy its imageUrl into a browser if desired
+GET {{baseUrl}}/people/{{personId}}
+Accept: application/json
+
+### 4. Remove the Person image
+DELETE {{baseUrl}}/people/{{personId}}/image
+Accept: application/json
+
+/*
+ * Lernziele und Didaktik
+ * ----------------------
+ * - Personendaten werden zuerst unabhängig vom Bild als JSON gespeichert.
+ * - Nur der zweite Request verwendet Multipart und überträgt Binärdaten.
+ * - Die Upload-Antwort enthält die aktualisierte Person mit einer Server-ImageUrl.
+ * - test-image.png liegt im selben Verzeichnis und ist direkt ausführbar.
+ */
