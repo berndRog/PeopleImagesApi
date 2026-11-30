@@ -4,9 +4,9 @@ namespace PeopleApi._3_Core.People._2_Application.Dtos;
 // JSON DTO used for People requests and responses.
 public sealed record PersonDto(
    Guid Id,
-   [property: Required]
+   [param: Required]
    string FirstName,
-   [property: Required]
+   [param: Required]
    string LastName,
    string? Email,
    string? Phone,
