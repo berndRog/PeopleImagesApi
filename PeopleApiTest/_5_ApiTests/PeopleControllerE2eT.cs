@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PeopleApi._1_Web.Dtos;
 using PeopleApi._3_Core.People._2_Application.Dtos;
 using PeopleApi._4_Infrastructure.Persistence.Database;
 using PeopleApiTest.TestInfrastructure;
@@ -11,8 +14,7 @@ namespace PeopleApiTest._5_ApiTests;
 
 public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
    private const string Url = "/peopleapi/v1/people";
-   private const string LocalImagePath =
-      "/data/user/0/de.rogallab.mobile/files/people510/ada.jpg";
+   private const string ImagesUrl = "/peopleapi/v1/images";
 
    private readonly CancellationToken _ct =
       TestContext.Current.CancellationToken;
@@ -28,17 +30,17 @@ public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
    }
 
    [Fact]
-   public async Task CreateAsync_jsonImageUrl_isIgnored() {
-      var request = NewPerson(imageUrl: LocalImagePath);
+   public async Task CreateAsync_uploadedImage_storesRelativePath() {
+      var imageUrl = await UploadImageAsync();
+      var created = await CreatePersonAsync(imageUrl);
+      created.ImageUrl.Should().Be(imageUrl);
 
-      var response = await Client.PostAsJsonAsync(Url, request, _ct);
-      var actual = await response.Content.ReadFromJsonAsync<PersonDto>(_ct);
-
-      response.StatusCode.Should().Be(HttpStatusCode.Created);
-      response.Headers.Location.Should().NotBeNull();
-      response.Headers.Location!.ToString().Should().Contain(request.Id.ToString());
-      actual.Should().NotBeNull();
-      actual!.ImageUrl.Should().BeNull();
+      using var scope = Factory.Services.CreateScope();
+      var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      var person = await dbContext.People
+         .AsNoTracking()
+         .SingleAsync(item => item.Id == created.Id, _ct);
+      person.ImageUrl.Should().Be(new Uri(imageUrl).AbsolutePath);
    }
 
    [Fact]
@@ -73,7 +75,7 @@ public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
 
    [Fact]
    public async Task GetByIdAsync_ok() {
-      var created = await CreatePersonAsync(LocalImagePath);
+      var created = await CreatePersonAsync(await UploadImageAsync());
 
       var response = await Client.GetAsync($"{Url}/{created.Id}", _ct);
       var actual = await response.Content.ReadFromJsonAsync<PersonDto>(_ct);
@@ -83,44 +85,107 @@ public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
    }
 
    [Fact]
-   public async Task UpdateAsync_jsonImageUrl_isIgnored() {
-      var created = await CreatePersonAsync();
-      var update = created with {
-         FirstName = "Grace",
-         LastName = "Hopper",
-         Email = "grace.hopper@example.org",
-         Phone = "+4930987654",
-         ImageUrl = "content://media/external/images/media/42"
-      };
+   public async Task UpdateAsync_sameImageUrl_keepsReference() {
+      var created = await CreatePersonAsync(await UploadImageAsync());
 
-      var response = await Client.PutAsJsonAsync(
-         $"{Url}/{created.Id}",
-         update,
-         _ct
-      );
-      var actual = await response.Content.ReadFromJsonAsync<PersonDto>(_ct);
+      var updated = await UpdatePersonAsync(created with { FirstName = "Grace" });
 
-      response.StatusCode.Should().Be(HttpStatusCode.OK);
-      actual.Should().NotBeNull();
-      actual!.FirstName.Should().Be("Grace");
-      actual.ImageUrl.Should().BeNull();
+      updated.FirstName.Should().Be("Grace");
+      updated.ImageUrl.Should().Be(created.ImageUrl);
    }
 
    [Fact]
-   public async Task UpdateAsync_nullImageUrl_keepsImageManagementSeparate() {
-      var created = await CreatePersonAsync();
-      var update = created with { ImageUrl = LocalImagePath };
+   public async Task UpdateAsync_newImageUrl_keepsOldFile() {
+      var created = await CreatePersonAsync(await UploadImageAsync());
+      var replacement = await UploadImageAsync();
 
-      var response = await Client.PutAsJsonAsync(
-         $"{Url}/{created.Id}",
-         update,
-         _ct
+      var updated = await UpdatePersonAsync(created with { ImageUrl = replacement });
+
+      updated.ImageUrl.Should().Be(replacement);
+      File.Exists(ImageFilePath(created.ImageUrl!)).Should().BeTrue();
+   }
+
+   [Theory]
+   [InlineData(null)]
+   [InlineData("")]
+   [InlineData("   ")]
+   public async Task UpdateAsync_emptyImageReference_keepsFile(string? imageUrl) {
+      var created = await CreatePersonAsync(await UploadImageAsync());
+
+      var updated = await UpdatePersonAsync(created with { ImageUrl = imageUrl });
+
+      updated.ImageUrl.Should().BeNull();
+      File.Exists(ImageFilePath(created.ImageUrl!)).Should().BeTrue();
+   }
+
+   [Fact]
+   public async Task UpdateAsync_omittedImageUrl_clearsReferenceAndKeepsFile() {
+      var created = await CreatePersonAsync(await UploadImageAsync());
+      using var content = new StringContent(
+         $$"""
+         {"id":"{{created.Id}}","firstName":"Grace","lastName":"Hopper"}
+         """,
+         Encoding.UTF8,
+         "application/json"
       );
-      var actual = await response.Content.ReadFromJsonAsync<PersonDto>(_ct);
+
+      var response = await Client.PutAsync($"{Url}/{created.Id}", content, _ct);
 
       response.StatusCode.Should().Be(HttpStatusCode.OK);
-      actual.Should().NotBeNull();
-      actual!.ImageUrl.Should().BeNull();
+      var updated = await response.Content.ReadFromJsonAsync<PersonDto>(_ct);
+      updated!.ImageUrl.Should().BeNull();
+      File.Exists(ImageFilePath(created.ImageUrl!)).Should().BeTrue();
+   }
+
+   [Theory]
+   [InlineData("/data/user/0/people/ada.jpg")]
+   [InlineData("content://media/external/images/media/42")]
+   [InlineData("https://example.org/ada.jpg")]
+   [InlineData("http://localhost" + ImagesUrl + "/00000000000000000000000000000000.jpg")]
+   [InlineData("http://localhost" + ImagesUrl + "/dir%2F{file}")]
+   public async Task InvalidImageReference_rejectsPostAndPutWithoutChangingPerson(string url) {
+      var created = await CreatePersonAsync(await UploadImageAsync());
+      var fileName = Path.GetFileName(new Uri(created.ImageUrl!).AbsolutePath);
+      var imageUrl = url.Replace("{file}", fileName, StringComparison.Ordinal);
+
+      var post = await Client.PostAsJsonAsync(Url, NewPerson(imageUrl), _ct);
+      var put = await Client.PutAsJsonAsync(
+         $"{Url}/{created.Id}", created with { FirstName = "Grace", ImageUrl = imageUrl }, _ct
+      );
+
+      await AssertInvalidImageReferenceAsync(post);
+      await AssertInvalidImageReferenceAsync(put);
+      var storedPeople = await Client.GetFromJsonAsync<List<PersonDto>>(Url, _ct);
+      storedPeople.Should().ContainSingle().Which.Should().Be(created);
+   }
+
+   [Fact]
+   public async Task GetPersonAndList_imageUrlUsesCurrentRequestHost() {
+      var created = await CreatePersonAsync(await UploadImageAsync());
+      var path = new Uri(created.ImageUrl!).AbsolutePath;
+      using var lanClient = Factory.CreateClient(new() {
+         BaseAddress = new Uri("https://192.168.1.55:5081")
+      });
+
+      var fromLocal = await Client.GetFromJsonAsync<PersonDto>($"{Url}/{created.Id}", _ct);
+      var fromLan = await lanClient.GetFromJsonAsync<PersonDto>($"{Url}/{created.Id}", _ct);
+      var listFromLan = await lanClient.GetFromJsonAsync<List<PersonDto>>(Url, _ct);
+
+      fromLocal!.ImageUrl.Should().Be(created.ImageUrl);
+      fromLan!.ImageUrl.Should().Be($"https://192.168.1.55:5081{path}");
+      listFromLan.Should().ContainSingle().Which.Should().Be(fromLan);
+   }
+
+   [Fact]
+   public async Task UpdateAsync_acceptsImageUrlFromAnotherHost() {
+      var created = await CreatePersonAsync(await UploadImageAsync());
+      var path = new Uri(created.ImageUrl!).AbsolutePath;
+      var fileName = Path.GetFileName(path);
+      var otherUrl = $"http://10.0.2.2:5081{ImagesUrl}/{fileName.ToUpperInvariant()}";
+
+      var updated = await UpdatePersonAsync(created with { ImageUrl = otherUrl });
+
+      updated.ImageUrl.Should().Be(created.ImageUrl);
    }
 
    [Fact]
@@ -146,14 +211,15 @@ public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
    }
 
    [Fact]
-   public async Task DeleteAsync_removesPerson() {
-      var created = await CreatePersonAsync(LocalImagePath);
+   public async Task DeleteAsync_removesPersonAndKeepsImageFile() {
+      var created = await CreatePersonAsync(await UploadImageAsync());
 
       var deleteResponse = await Client.DeleteAsync($"{Url}/{created.Id}", _ct);
       var getResponse = await Client.GetAsync($"{Url}/{created.Id}", _ct);
 
       deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
       getResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+      File.Exists(ImageFilePath(created.ImageUrl!)).Should().BeTrue();
    }
 
    [Fact]
@@ -181,6 +247,31 @@ public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
       var response = await Client.PostAsJsonAsync(Url, person, _ct);
 
       response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+   }
+
+   private async Task<string> UploadImageAsync() {
+      using var content = CreateMultipart(PngBytes, "portrait.png", "image/png");
+      var response = await Client.PostAsync(ImagesUrl, content, _ct);
+      response.StatusCode.Should().Be(HttpStatusCode.Created);
+      var image = await response.Content.ReadFromJsonAsync<ImageUrlDto>(_ct);
+      return image!.ImageUrl;
+   }
+
+   private string ImageFilePath(string imageUrl) =>
+      Path.Combine(Factory.ImageDirectory, Path.GetFileName(new Uri(imageUrl).AbsolutePath));
+
+   private async Task<PersonDto> UpdatePersonAsync(PersonDto person) {
+      var response = await Client.PutAsJsonAsync($"{Url}/{person.Id}", person, _ct);
+      response.StatusCode.Should().Be(HttpStatusCode.OK);
+      var updated = await response.Content.ReadFromJsonAsync<PersonDto>(_ct);
+      updated.Should().NotBeNull();
+      return updated!;
+   }
+
+   private async Task AssertInvalidImageReferenceAsync(HttpResponseMessage response) {
+      response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+      using var problem = await response.Content.ReadFromJsonAsync<JsonDocument>(_ct);
+      problem!.RootElement.GetProperty("code").GetString().Should().Be("person.image_url_invalid");
    }
 
    private async Task<PersonDto> CreatePersonAsync(
@@ -212,6 +303,6 @@ public sealed class PeopleControllerE2eT : TestBaseEndToEnd {
  * Lernziele und Didaktik
  * ----------------------
  * - Die Tests verwenden application/json für POST und PUT.
- * - ImageUrl aus JSON wird nicht gespeichert; dafür existieren eigene Endpunkte.
+ * - Die Tests prüfen Bildreferenzen, ihre Speicherung und die Ausgabe je Host.
  * - CRUD, NotFound, Conflict und Domain-Validierung bleiben Teil des Vertrags.
  */

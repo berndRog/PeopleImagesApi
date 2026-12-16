@@ -94,19 +94,6 @@ public sealed class Person : AggregateRoot {
       return Result.Success();
    }
 
-   public Result UpdateImageUrl(
-      string? imageUrl,
-      DateTime updatedAt
-   ) {
-      var normalizedImageUrl = NullIfBlank(imageUrl);
-      if (normalizedImageUrl is not null && !IsImageUrlValid(normalizedImageUrl))
-         return Result.Failure(PersonErrors.ImageUrlInvalid);
-
-      ImageUrl = normalizedImageUrl;
-      Touch(updatedAt);
-      return Result.Success();
-   }
-
    private static Result<NormalizedPerson> ValidateAndNormalize(
       string firstName,
       string lastName,
@@ -139,7 +126,7 @@ public sealed class Person : AggregateRoot {
    }
 
    private static bool IsImageUrlValid(string imageUrl) =>
-      // The API stores the absolute URL generated for a server-managed image.
+      // The API stores only the relative image path.
       imageUrl.Length <= ImageUrlMaxLength;
 
    private static string? NullIfBlank(string? value) =>
@@ -162,7 +149,7 @@ public sealed class Person : AggregateRoot {
  *   Controller oder in EF-Core-Konfigurationen.
  * - EmailVo und PhoneVo kapseln Validierung, Normalisierung und Wertgleichheit.
  * - Als AggregateRoot besitzt Person interne UTC-Zeitstempel für den Lebenszyklus.
- * - Die ImageUrl kann unabhängig von den übrigen Personendaten geändert werden.
+ * - Die Bildreferenz wird zusammen mit den Personendaten geändert.
  * - ImageUrl ist ein optionaler String und keine Beziehung zu einer Image-Entity.
  *   Die zugehörigen Binärdaten liegen getrennt im Dateisystem.
  * - Create und Update verwenden dieselbe Regelmenge, sodass sich die Regeln nicht

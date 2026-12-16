@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+
 namespace PeopleApiTest.TestInfrastructure;
 
 public abstract class TestBaseEndToEnd : IDisposable {
@@ -11,6 +13,22 @@ public abstract class TestBaseEndToEnd : IDisposable {
       // CreateClient starts the application lazily and routes HTTP calls through
       // ASP.NET Core TestServer instead of opening a real TCP port.
       Client = Factory.CreateClient();
+   }
+
+   protected static readonly byte[] PngBytes = Convert.FromBase64String(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlH0wAAAABJRU5ErkJggg=="
+   );
+
+   protected static MultipartFormDataContent CreateMultipart(
+      byte[] bytes,
+      string fileName,
+      string contentType
+   ) {
+      var form = new MultipartFormDataContent();
+      var fileContent = new ByteArrayContent(bytes);
+      fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+      form.Add(fileContent, "file", fileName);
+      return form;
    }
 
    public void Dispose() {

@@ -1,0 +1,41 @@
+@baseUrl = http://localhost:5081/peopleapi/v1
+@personId = 01000000-0000-0000-0000-000000000000
+
+### 1. Upload the image and capture its URL
+POST {{baseUrl}}/images
+Content-Type: multipart/form-data; boundary=PeopleImageBoundary
+
+--PeopleImageBoundary
+Content-Disposition: form-data; name="file"; filename="test-image.png"
+Content-Type: image/png
+
+< ./test-image.png
+--PeopleImageBoundary--
+
+> {%
+  client.test("Image uploaded", function () {
+    client.assert(response.status === 201, "Expected HTTP 201");
+  });
+  if (response.status === 201) {
+    client.global.set("uploadedImageUrl", response.body.imageUrl);
+  } else {
+    client.global.clear("uploadedImageUrl");
+  }
+%}
+
+### 2. Read the uploaded image
+GET {{uploadedImageUrl}}
+Accept: image/png
+
+### 3. Create a person after a successful upload
+POST {{baseUrl}}/people
+Content-Type: application/json
+
+{
+  "id": "{{personId}}",
+  "firstName": "Micky",
+  "lastName": "Mouse",
+  "email": "micky.mouse@example.org",
+  "phone": "+49 30 123456",
+  "imageUrl": "{{uploadedImageUrl}}"
+}

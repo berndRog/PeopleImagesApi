@@ -1,28 +1,23 @@
 using PeopleApi._2_BuildingBlocks;
 using PeopleApi._2_BuildingBlocks._1_Ports;
-using PeopleApi._3_Core.Images._1_Ports;
 using PeopleApi._3_Core.People._1_Ports;
-using PeopleApi._3_Core.People._2_Application.Utils;
 using PeopleApi._3_Core.People._3_Domain.Errors;
 
 namespace PeopleApi._3_Core.People._2_Application.UseCases;
 
 public sealed class PersonUcDelete(
    IPersonRepository repository,
-   IImageUseCases imageUseCases,
    IUnitOfWork unitOfWork,
    ILogger<PersonUcDelete> logger
 ) {
    public async Task<Result> ExecuteAsync(
       Guid id,
-      string imageBaseUrl,
       CancellationToken ct
    ) {
       var person = await repository.FindByIdAsync(id, ct);
       if (person is null)
          return Result.Failure(PersonErrors.PersonNotFound);
 
-      var imageUrl = person.ImageUrl;
       repository.Remove(person);
       var rows = await unitOfWork.SaveAllChangesAsync(nameof(PersonUcDelete), ct);
 
@@ -32,19 +27,6 @@ public sealed class PersonUcDelete(
          rows
       );
 
-      if (PersonImageReference.TryGetManagedFileName(
-             imageUrl, imageBaseUrl, out var fileName)) {
-         var resultDelete = await imageUseCases.DeleteAsync(
-            fileName, CancellationToken.None
-         );
-         if (resultDelete.IsFailure)
-            logger.LogWarning(
-               "Could not delete image {FileName}: {ErrorCode}",
-               fileName,
-               resultDelete.Error.Code
-            );
-      }
-
       return Result.Success();
    }
 }
@@ -52,6 +34,7 @@ public sealed class PersonUcDelete(
 /*
  * Lernziele und Didaktik
  * ----------------------
- * - Der Person-Datensatz wird zuerst aus der Datenbank entfernt.
- * - Eine danach nicht mehr referenzierte Bilddatei wird bestmöglich bereinigt.
+ * - Der Use Case löscht den Datensatz und speichert die Änderung.
+ * - Die Bilddatei bleibt liegen. So bleibt das Beispiel einfach.
+ * - Das Aufräumen wäre ein eigener Use Case.
  */

@@ -15,10 +15,7 @@ public interface IImageFileStorage {
       CancellationToken ct
    );
 
-   Task<Result> DeleteAsync(
-      string fileName,
-      CancellationToken ct
-   );
+   bool Exists(string fileName);
 }
 
 /*

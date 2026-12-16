@@ -6,8 +6,7 @@ namespace PeopleApi._3_Core.Images._2_Application.UseCases;
 
 public sealed class ImageUseCases(
    ImageUcCreate create,
-   ImageUcOpen open,
-   ImageUcDelete delete
+   ImageUcOpen open
 ) : IImageUseCases {
    // The facade presents one compact port to the controller while individual
    // use-case classes remain separately testable and focused.
@@ -16,9 +15,6 @@ public sealed class ImageUseCases(
 
    public Task<Result<ImageFile>> OpenAsync(string fileName, CancellationToken ct) =>
       open.ExecuteAsync(fileName, ct);
-
-   public Task<Result> DeleteAsync(string fileName, CancellationToken ct) =>
-      delete.ExecuteAsync(fileName, ct);
 }
 
 /*

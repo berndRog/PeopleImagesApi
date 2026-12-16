@@ -9,12 +9,20 @@ Accept: application/json
 GET {{baseUrl}}/people
 Accept: application/json
 
-### One person
+### Read the person created in Images.http and capture its current URL
 GET {{baseUrl}}/people/{{personId}}
 Accept: application/json
 
-### Create person as JSON; imageUrl is managed through PersonImages.http
-POST {{baseUrl}}/people
+> {%
+  if (response.status === 200 && response.body.imageUrl) {
+    client.global.set("currentImageUrl", response.body.imageUrl);
+  } else {
+    client.global.clear("currentImageUrl");
+  }
+%}
+
+### Keep the current image by sending its URL
+PUT {{baseUrl}}/people/{{personId}}
 Content-Type: application/json
 
 {
@@ -22,11 +30,24 @@ Content-Type: application/json
   "firstName": "Micky",
   "lastName": "Mouse",
   "email": "micky.mouse@example.org",
-  "phone": "+49 30 123456",
-  "imageUrl": null
+  "phone": "+49 30 999999",
+  "imageUrl": "{{currentImageUrl}}"
 }
 
-### Update person data; the existing imageUrl is preserved
+### Set a new reference after running the upload in Images.http again
+PUT {{baseUrl}}/people/{{personId}}
+Content-Type: application/json
+
+{
+  "id": "{{personId}}",
+  "firstName": "Micky",
+  "lastName": "Mouse",
+  "email": "micky.mouse@example.org",
+  "phone": "+49 30 999999",
+  "imageUrl": "{{uploadedImageUrl}}"
+}
+
+### Remove the reference and keep the image file
 PUT {{baseUrl}}/people/{{personId}}
 Content-Type: application/json
 
@@ -39,25 +60,5 @@ Content-Type: application/json
   "imageUrl": null
 }
 
-### Updating Person data never removes the image
-PUT {{baseUrl}}/people/{{personId}}
-Content-Type: application/json
-
-{
-  "id": "{{personId}}",
-  "firstName": "Micky",
-  "lastName": "Mouse",
-  "email": "micky.mouse@example.org",
-  "phone": "+49 30 999999",
-  "imageUrl": null
-}
-
-### Delete person
+### Delete the person and keep the image file
 DELETE {{baseUrl}}/people/{{personId}}
-
-/*
- * Lernziele und Didaktik
- * ----------------------
- * - POST und PUT senden genau ein JSON-Objekt.
- * - imageUrl wird ausschließlich über PersonImages.http verwaltet.
- */

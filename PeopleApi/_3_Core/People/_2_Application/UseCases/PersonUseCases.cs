@@ -22,9 +22,8 @@ public sealed class PersonUseCases(
 
    public Task<Result> DeleteAsync(
       Guid id,
-      string imageBaseUrl,
       CancellationToken ct
-   ) => delete.ExecuteAsync(id, imageBaseUrl, ct);
+   ) => delete.ExecuteAsync(id, ct);
 }
 
 /*

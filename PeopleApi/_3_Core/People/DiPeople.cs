@@ -1,5 +1,6 @@
 using PeopleApi._3_Core.People._1_Ports;
 using PeopleApi._3_Core.People._2_Application.UseCases;
+using PeopleApi._3_Core.People._2_Application.Utils;
 
 namespace PeopleApi.Configure;
 
@@ -9,12 +10,10 @@ public static class DiPeople {
    ) {
       // Expose one facade to the controller and compose it from focused use cases.
       services.AddScoped<IPersonUseCases, PersonUseCases>();
-      services.AddScoped<IPersonImageUseCases, PersonImageUseCases>();
+      services.AddScoped<PersonImageReference>();
       services.AddScoped<PersonUcCreate>();
       services.AddScoped<PersonUcUpdate>();
       services.AddScoped<PersonUcDelete>();
-      services.AddScoped<PersonImageUcUpload>();
-      services.AddScoped<PersonImageUcDelete>();
       return services;
    }
 }

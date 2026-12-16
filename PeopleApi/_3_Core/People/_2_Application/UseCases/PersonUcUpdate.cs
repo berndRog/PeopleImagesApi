@@ -5,6 +5,7 @@ using PeopleApi._3_Core.People._1_Ports;
 using PeopleApi._3_Core.People._2_Application.Dtos;
 using PeopleApi._3_Core.People._3_Domain.Errors;
 using PeopleApi._3_Core.People._2_Application.Mappings;
+using PeopleApi._3_Core.People._2_Application.Utils;
 
 namespace PeopleApi._3_Core.People._2_Application.UseCases;
 
@@ -12,6 +13,7 @@ public sealed class PersonUcUpdate(
    IPersonRepository repository,
    IUnitOfWork unitOfWork,
    IClock clock,
+   PersonImageReference imageReference,
    ILogger<PersonUcUpdate> logger
 ) {
    public async Task<Result<PersonDto>> ExecuteAsync(
@@ -39,12 +41,16 @@ public sealed class PersonUcUpdate(
          phoneVo = resultPhone.Value;
       }
 
+      var imagePath = imageReference.Resolve(dto.ImageUrl);
+      if (imagePath.IsFailure)
+         return Result<PersonDto>.Failure(imagePath.Error);
+
       var resultUpdate = person.Update(
          dto.FirstName,
          dto.LastName,
          emailVo,
          phoneVo,
-         person.ImageUrl,
+         imagePath.Value,
          clock.UtcNow
       );
       if (resultUpdate.IsFailure)
@@ -66,6 +72,5 @@ public sealed class PersonUcUpdate(
  * Lernziele und Didaktik
  * ----------------------
  * - Die Route-Id bestimmt, welche Person geändert wird.
- * - JSON ändert nur die fachlichen Personendaten. Die vorhandene ImageUrl bleibt
- *   erhalten und wird ausschließlich über die Bildendpunkte verwaltet.
+ * - PUT ersetzt auch die Bildreferenz. Die Prüfung erfolgt vor der Änderung.
  */

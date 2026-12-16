@@ -1,136 +1,66 @@
-# PeopleImagesApi
+# PeopleApi
 
-PeopleImagesApi is the server for the Android project
-`A5_11_PeopleImagesRetrofit`. It extends the JSON-only `PeopleApi` with a
-separate image upload while retaining the same People DTO.
-
-## Learning progression
-
-```text
-PeopleApi
-    Person data as JSON
-    imageUrl is only an opaque nullable string
-
-PeopleImagesApi
-    Person data still as JSON
-    image file in a second multipart request
-    imageUrl is generated and managed by the server
-
-PeopleMultipartApi
-    Earlier comparison variant
-    Person data and image combined in one multipart request
-```
-
-The important rule in this project is:
-
-> JSON transports Person data. Multipart transports only the image file.
+PeopleApi is the server for the Android teaching project `A5_10_PeopleRetrofit`.
+Upload an image first, then include its URL in the person's JSON.
 
 ## HTTP API
 
-Base path:
+All routes are relative to `/peopleapi/v1`.
 
-```text
-/peopleapi/v1
-```
-
-### People
-
-| Method | Endpoint | Content type | Result |
+| Method | Route | Request | Success |
 |---|---|---|---|
-| GET | `/people/count` | – | Number of people |
-| GET | `/people` | – | All people |
-| GET | `/people/{id}` | – | One person |
-| POST | `/people` | `application/json` | Create a person |
-| PUT | `/people/{id}` | `application/json` | Update person data |
-| DELETE | `/people/{id}` | – | Delete person and image |
+| POST | `/images` | `multipart/form-data`, field named `file` | `201` with `{"imageUrl":"<absolute URL>"}` and the same URL in `Location` |
+| GET | `/images/{fileName}` | | `200` with the image bytes |
+| GET | `/people/count` | | `200` with the number of people |
+| GET | `/people` | | `200` with all people |
+| GET | `/people/{id}` | | `200` with one person |
+| POST | `/people` | JSON with optional `imageUrl` | `201` with the created person |
+| PUT | `/people/{id}` | JSON with optional `imageUrl` | `200` with the updated person |
+| DELETE | `/people/{id}` | | `204`, with the image file retained |
 
-`imageUrl` in POST and PUT is ignored. The server preserves and manages this
-property through the dedicated image endpoints.
+The upload accepts JPEG, PNG and WebP files up to 5 MiB. It checks the file
+extension, MIME type and signature. Empty, oversized or unsupported files
+return `400`. If an upload fails, skip the person request.
 
-### Person image
+POST and PUT accept an absolute HTTP or HTTPS URL whose path identifies an
+existing API image with a UUID-based filename. The server checks the path
+independently of the host. A bad reference returns `400` with
+`person.image_url_invalid`. SQLite stores the relative path. Responses use
+the current request's scheme and host to produce an absolute URL.
 
-| Method | Endpoint | Content type | Result |
-|---|---|---|---|
-| POST | `/people/{id}/image` | `multipart/form-data` | Upload or replace image |
-| DELETE | `/people/{id}/image` | – | Remove image |
-| GET | `/images/{fileName}` | – | Stream image bytes |
+PUT replaces the entire person. Send the existing URL to keep the image,
+or the new URL to replace it. Null, missing or blank `imageUrl` means the
+person has no image. Existing files are retained when references change,
+people are deleted or a person write fails after a successful upload.
 
-The multipart field must be named `file`. JPEG, PNG and WebP are accepted; the
-default maximum file size is 5 MiB. The server generates a UUID-based file name
-and never uses the client file name as a physical path.
+## Run and test
 
-Both POST and DELETE return the updated `PersonDto`. After upload, `imageUrl`
-contains an absolute URL such as:
-
-```text
-http://localhost:5081/peopleapi/v1/images/0f2c...a91.png
-```
-
-## Upload sequence
-
-```text
-POST Person as JSON
-        ↓
-Person is stored with imageUrl = null
-        ↓
-POST /people/{id}/image as multipart
-        ↓
-Image file is stored
-        ↓
-Person.imageUrl is updated in SQLite
-        ↓
-Updated PersonDto is returned
-```
-
-Replacing an image stores the new file first. The old file is deleted only
-after the new URL has been committed. If the database commit fails, the new
-file is removed as compensation.
-
-## Domain and persistence
-
-- `Person` is an `AggregateRoot`.
-- `EmailVo` and `PhoneVo` provide canonical values.
-- `CreatedAt` and `UpdatedAt` use `DateTime` with `DateTimeKind.Utc`.
-- SQLite stores People data.
-- The local file system stores image bytes.
-- EF Core has no Image entity or Image table.
-
-## Run
+Start the API with its configured database and image directory.
 
 ```bash
-dotnet restore
-dotnet run --project PeopleImagesApi/PeopleImagesApi.csproj
+dotnet run --project PeopleApi/PeopleApi.csproj
 ```
 
-Swagger:
-
-```text
-http://localhost:5081/swagger
-```
-
-For an Android emulator using the same localhost URL:
+For manual requests with temporary data, start an isolated instance.
 
 ```bash
-adb reverse tcp:5081 tcp:5081
+peopleapi_data=$(mktemp -d)
+ConnectionStrings__PeopleDb="Data Source=$peopleapi_data/PeopleApi.db" \
+ImageStorage__Directory="$peopleapi_data/images" \
+dotnet run --project PeopleApi/PeopleApi.csproj
 ```
 
-## Manual requests
+Open Swagger at `http://localhost:5081/swagger`. An Android emulator using
+the same localhost port can reach the server with `adb reverse tcp:5081 tcp:5081`.
 
-The complete two-step request is available in:
-
-```text
-PeopleImagesApi/_5_ApiTest/PersonImages.http
-```
-
-The referenced `test-image.png` is included in the same directory.
-
-## Test
+[Images.http](PeopleApi/_5_ApiTest/Images.http) uploads the included
+`test-image.png` and uses its URL to create a person.
+[People.http](PeopleApi/_5_ApiTest/People.http) shows how to keep, replace
+or remove that reference.
 
 ```bash
-dotnet test PeopleImagesApi.sln
+dotnet build PeopleApi.sln
+dotnet test --solution PeopleApi.sln
 ```
 
-The tests cover JSON CRUD, value-object normalization, UTC timestamps, upload,
-download, replacement, image removal, Person deletion, file-type validation and
-the upload-size limit. Every test uses its own temporary SQLite database and
-image directory.
+The end-to-end tests use temporary SQLite databases and image directories.

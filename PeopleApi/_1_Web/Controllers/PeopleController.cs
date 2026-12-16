@@ -28,7 +28,7 @@ public sealed class PeopleController(
    ) {
       var result = await readModel.SelectAllAsync(ct);
       if (result.IsSuccess)
-         return Ok(result.Value);
+         return Ok(result.Value.Select(WithAbsoluteImageUrl).ToList());
 
       return ToError(result.Error.Status, result.Error);
    }
@@ -57,14 +57,14 @@ public sealed class PeopleController(
    ) {
       var result = await readModel.FindByIdAsync(id, ct);
       if (result.IsSuccess)
-         return Ok(result.Value);
+         return Ok(WithAbsoluteImageUrl(result.Value));
 
       return ToError(result.Error.Status, result.Error);
    }
 
    /// <summary>Creates a person from one JSON object.</summary>
    /// <remarks>
-   /// ImageUrl from the request is ignored. Images are uploaded separately.
+   /// A supplied imageUrl must refer to an existing image. A missing value means no image.
    /// </remarks>
    [HttpPost(Name = "People_Create")]
    [Consumes("application/json")]
@@ -82,14 +82,14 @@ public sealed class PeopleController(
       return CreatedAtRoute(
          "People_GetById",
          new { id = result.Value.Id, version = "1" },
-         result.Value
+         WithAbsoluteImageUrl(result.Value)
       );
    }
 
    /// <summary>Replaces the editable properties of an existing person.</summary>
    /// <remarks>
-   /// The UUID in the route identifies the resource. The existing ImageUrl is
-   /// preserved and changed only through the image endpoints.
+   /// The UUID in the route identifies the resource. Null or a missing imageUrl
+   /// clears the reference and leaves the image file in storage.
    /// </remarks>
    [HttpPut("{id:guid}", Name = "People_Update")]
    [Consumes("application/json")]
@@ -105,10 +105,10 @@ public sealed class PeopleController(
       if (result.IsFailure)
          return ToError(result.Error.Status, result.Error);
 
-      return Ok(result.Value);
+      return Ok(WithAbsoluteImageUrl(result.Value));
    }
 
-   /// <summary>Deletes one person.</summary>
+   /// <summary>Deletes one person and leaves the image file in storage.</summary>
    [HttpDelete("{id:guid}", Name = "People_Delete")]
    [ProducesResponseType(StatusCodes.Status204NoContent)]
    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -116,18 +116,15 @@ public sealed class PeopleController(
       [FromRoute] Guid id,
       CancellationToken ct
    ) {
-      var result = await useCases.DeleteAsync(id, ImageBaseUrl(), ct);
+      var result = await useCases.DeleteAsync(id, ct);
       if (result.IsFailure)
          return ToError(result.Error.Status, result.Error);
 
       return NoContent();
    }
 
-   private string ImageBaseUrl() {
-      var version = RouteData.Values["version"]?.ToString() ?? "1";
-      return $"{Request.Scheme}://{Request.Host}{Request.PathBase}" +
-         $"/peopleapi/v{version}/images";
-   }
+   private PersonDto WithAbsoluteImageUrl(PersonDto person) =>
+      person with { ImageUrl = Request.ToAbsoluteImageUrl(person.ImageUrl) };
 
    private ObjectResult ToError(
       WebErrorStatus status,
@@ -151,8 +148,8 @@ public sealed class PeopleController(
  *   Modellbindung über [FromBody].
  * - PersonDto ist das Transportmodell für Requests und Responses. Die Domain-
  *   Entität Person bleibt davon getrennt.
- * - Create und Update bleiben reine JSON-Operationen. ImageUrl wird über die
- *   getrennten personengebundenen Bildendpunkte verwaltet.
+ * - Create und Update speichern die Bildreferenz aus dem JSON-Request.
+ * - Die Antwort ergänzt Schema und Host der aktuellen Anfrage.
  * - Die Route bestimmt beim Update die zu ändernde Person; die Id im JSON-Objekt
  *   wird nicht als zweite Ressourcenadresse verwendet.
  */

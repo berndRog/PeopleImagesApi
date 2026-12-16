@@ -11,7 +11,6 @@ public static class DiImages {
       services.AddScoped<IImageUseCases, ImageUseCases>();
       services.AddScoped<ImageUcCreate>();
       services.AddScoped<ImageUcOpen>();
-      services.AddScoped<ImageUcDelete>();
       return services;
    }
 }

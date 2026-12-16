@@ -69,6 +69,15 @@ internal sealed class ImageFileStorageFs : IImageFileStorage {
       var filePath = Path.Combine(_directory, fileName);
 
       try {
+         var header = new byte[12];
+         var read = await upload.Content.ReadAtLeastAsync(
+            header, header.Length, throwOnEndOfStream: false, ct
+         );
+         if (read < header.Length || !MatchesImageFormat(header, extension))
+            return Result<ImageDto>.Failure(ImageErrors.ImageTypeUnsupported);
+
+         upload.Content.Position = 0;
+
          // CreateNew protects against accidentally overwriting an existing file.
          await using var target = new FileStream(
             filePath,
@@ -139,32 +148,16 @@ internal sealed class ImageFileStorageFs : IImageFileStorage {
       }
    }
 
-   public Task<Result> DeleteAsync(
-      string fileName,
-      CancellationToken ct
-   ) {
-      ct.ThrowIfCancellationRequested();
+   public bool Exists(string fileName) =>
+      TryGetSafeFile(fileName, out _, out var filePath, out _) && File.Exists(filePath);
 
-      // Apply the same file-name validation used by reads.
-      if (!TryGetSafeFile(fileName, out var safeFileName, out var filePath, out _))
-         return Task.FromResult(Result.Failure(ImageErrors.ImageNotFound));
-
-      if (!File.Exists(filePath))
-         return Task.FromResult(Result.Failure(ImageErrors.ImageNotFound));
-
-      try {
-         // Deleting the file deletes the complete image resource because no
-         // additional image metadata is stored in a database.
-         File.Delete(filePath);
-         return Task.FromResult(Result.Success());
-      }
-      catch (Exception exception) when (
-         exception is IOException or UnauthorizedAccessException
-      ) {
-         _logger.LogError(exception, "Could not delete image file {FileName}", safeFileName);
-         return Task.FromResult(Result.Failure(ImageErrors.ImageStorageFailed));
-      }
-   }
+   private static bool MatchesImageFormat(ReadOnlySpan<byte> header, string extension) =>
+      extension switch {
+         ".jpg" or ".jpeg" => header.StartsWith(new byte[] { 0xFF, 0xD8, 0xFF }),
+         ".png" => header.StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+         ".webp" => header.StartsWith("RIFF"u8) && header[8..].StartsWith("WEBP"u8),
+         _ => false
+      };
 
    private bool TryGetSafeFile(
       string fileName,
@@ -183,7 +176,7 @@ internal sealed class ImageFileStorageFs : IImageFileStorage {
          return false;
       }
 
-      // Only files with an extension known by this API can be opened/deleted.
+      // Only files with an extension known by this API can be resolved.
       var extension = Path.GetExtension(safeFileName).ToLowerInvariant();
       if (!AllowedTypes.TryGetValue(extension, out var contentTypes))
          return false;
@@ -204,6 +197,6 @@ internal sealed class ImageFileStorageFs : IImageFileStorage {
  *   gespeicherten Namen vom Namen des Clients.
  * - Die Prüfung mit Path.GetFileName demonstriert eine einfache Abwehr gegen
  *   Path-Traversal. Zusätzlich begrenzen Whitelist und MaxFileSize den Upload.
- * - Da keine Image-Datenbank existiert, entspricht Löschen der Datei dem Löschen
- *   der kompletten Image-Ressource.
+ * - Der Adapter prüft die Dateisignatur vor dem Schreiben.
+ * - Die Existenzprüfung verwendet dieselbe Dateinamensprüfung wie der Abruf.
  */

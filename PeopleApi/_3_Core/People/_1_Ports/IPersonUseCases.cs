@@ -8,7 +8,6 @@ public interface IPersonUseCases {
    Task<Result<PersonDto>> UpdateAsync(Guid id, PersonDto dto, CancellationToken ct);
    Task<Result> DeleteAsync(
       Guid id,
-      string imageBaseUrl,
       CancellationToken ct
    );
 }
