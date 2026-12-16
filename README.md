@@ -18,7 +18,7 @@ All routes are relative to `/peopleapi/v1`.
 | PUT | `/people/{id}` | JSON with optional `imageUrl` | `200` with the updated person |
 | DELETE | `/people/{id}` | | `204`, with the image file retained |
 
-The upload accepts JPEG, PNG and WebP files up to 5 MiB. It checks the file
+The upload accepts JPEG, PNG and WebP files up to 20 MiB. It checks the file
 extension, MIME type and signature. Empty, oversized or unsupported files
 return `400`. If an upload fails, skip the person request.
 

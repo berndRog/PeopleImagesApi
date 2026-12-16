@@ -28,7 +28,7 @@ public sealed class ImageController(
    /// The request uses multipart/form-data with one field named file. Send the
    /// returned imageUrl with POST /people or PUT /people/{id}.
    ///
-   /// JPEG, PNG and WebP are supported. The default size limit is 5 MiB. File
+   /// JPEG, PNG and WebP are supported. The default size limit is 20 MiB. File
    /// extension, media type and content must match. The server generates the
    /// file name.
    ///
