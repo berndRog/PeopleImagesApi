@@ -24,7 +24,12 @@ PeopleApi ist der Server zum Android-Lehrprojekt A5_10_PeopleRetrofit.
 ## Sprache
 - Kommentare im Code: kurzes, einfaches Englisch. Sie erklären das Warum.
 - Block "Lernziele und Didaktik" am Dateiende: einfaches Deutsch.
-- XML-Kommentare nur in Controllern, weil Swagger sie anzeigt.
+- XML-Kommentare nur in Controllern und HTTP-DTOs, weil Swagger sie
+  anzeigt. Sie beschreiben den Vertrag aus Sicht des Clients.
+- Jeder Endpunkt dokumentiert Parameter, Statuscodes und Fehlercodes.
+- Medientypen stehen als MediaTypeNames in Consumes und
+  ProducesResponseType. Kein allgemeines Produces verwenden, weil
+  Fehler application/problem+json bleiben sollen.
 
 ## Arbeitsweise
 - Keine Commits, Tags, Pushes oder Merges ohne ausdrückliche Freigabe.

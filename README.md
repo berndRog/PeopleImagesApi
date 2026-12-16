@@ -33,6 +33,26 @@ or the new URL to replace it. Null, missing or blank `imageUrl` means the
 person has no image. Existing files are retained when references change,
 people are deleted or a person write fails after a successful upload.
 
+### Errors
+
+Errors are returned as `ProblemDetails` with the media type
+`application/problem+json`. The additional property `code`
+identifies the error.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `person.first_name_too_short`, `person.first_name_too_long` | First name outside 2 to 50 characters |
+| 400 | `person.last_name_too_short`, `person.last_name_too_long` | Last name outside 2 to 50 characters |
+| 400 | `common.email_invalid`, `common.phone_invalid` | Invalid contact data |
+| 400 | `person.image_url_invalid` | No valid reference to an existing image |
+| 400 | `image.required`, `image.too_large`, `image.type_unsupported` | Invalid upload |
+| 404 | `person.not_found`, `image.not_found` | Person or image does not exist |
+| 409 | `person.id_exists` | UUID is already in use |
+| 500 | `image.storage_failed` | Image file could not be written or read |
+
+A missing or empty `firstName` or `lastName` also returns `400`. That response
+lists the affected fields and contains no `code`.
+
 ## Run and test
 
 Start the API with its configured database and image directory.

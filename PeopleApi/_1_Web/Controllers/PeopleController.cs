@@ -1,3 +1,4 @@
+using System.Net.Mime;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using PeopleApi._1_Web.Common;
@@ -8,9 +9,10 @@ using PeopleApi._3_Core.People._2_Application.Dtos;
 
 namespace PeopleApi._1_Web.Controllers;
 
-/// <summary>
-/// Provides JSON-based CRUD operations for people.
-/// </summary>
+/// <summary>Reads, creates, replaces and deletes people as JSON.</summary>
+/// <remarks>
+/// Images are uploaded separately through POST /images.
+/// </remarks>
 [ApiVersion("1.0")]
 [Route("peopleapi/v{version:apiVersion}/people")]
 [ApiController]
@@ -20,9 +22,22 @@ public sealed class PeopleController(
 ) : ControllerBase {
 
    /// <summary>Returns all people.</summary>
+   /// <remarks>
+   /// The list is sorted by last name and first name. It is empty if no person
+   /// is stored.
+   /// </remarks>
+   /// <param name="ct">Cancels the operation when the client disconnects.</param>
+   /// <response code="200">All stored people.</response>
+   /// <response code="500">The people could not be read.</response>
    [HttpGet(Name = "People_GetAll")]
-   [ProducesResponseType(typeof(IReadOnlyList<PersonDto>), StatusCodes.Status200OK)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+   [ProducesResponseType(
+      typeof(IReadOnlyList<PersonDto>), StatusCodes.Status200OK,
+      MediaTypeNames.Application.Json
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status500InternalServerError,
+      MediaTypeNames.Application.ProblemJson
+   )]
    public async Task<ActionResult<IReadOnlyList<PersonDto>>> GetAllAsync(
       CancellationToken ct
    ) {
@@ -34,9 +49,21 @@ public sealed class PeopleController(
    }
 
    /// <summary>Returns the number of stored people.</summary>
+   /// <remarks>
+   /// A client can check whether data exists without loading all people.
+   /// </remarks>
+   /// <param name="ct">Cancels the operation when the client disconnects.</param>
+   /// <response code="200">The number of people as a JSON number.</response>
+   /// <response code="500">The people could not be counted.</response>
    [HttpGet("count", Name = "People_Count")]
-   [ProducesResponseType(typeof(int), StatusCodes.Status200OK)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+   [ProducesResponseType(
+      typeof(int), StatusCodes.Status200OK,
+      MediaTypeNames.Application.Json
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status500InternalServerError,
+      MediaTypeNames.Application.ProblemJson
+   )]
    public async Task<ActionResult<int>> CountAsync(
       CancellationToken ct
    ) {
@@ -47,10 +74,20 @@ public sealed class PeopleController(
       return ToError(result.Error.Status, result.Error);
    }
 
-   /// <summary>Returns one person identified by its UUID.</summary>
+   /// <summary>Returns one person.</summary>
+   /// <param name="id">UUID of the person.</param>
+   /// <param name="ct">Cancels the operation when the client disconnects.</param>
+   /// <response code="200">The requested person.</response>
+   /// <response code="404">No person has this UUID. Code: person.not_found.</response>
    [HttpGet("{id:guid}", Name = "People_GetById")]
-   [ProducesResponseType(typeof(PersonDto), StatusCodes.Status200OK)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+   [ProducesResponseType(
+      typeof(PersonDto), StatusCodes.Status200OK,
+      MediaTypeNames.Application.Json
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status404NotFound,
+      MediaTypeNames.Application.ProblemJson
+   )]
    public async Task<ActionResult<PersonDto>> GetByIdAsync(
       [FromRoute] Guid id,
       CancellationToken ct
@@ -62,15 +99,43 @@ public sealed class PeopleController(
       return ToError(result.Error.Status, result.Error);
    }
 
-   /// <summary>Creates a person from one JSON object.</summary>
+   /// <summary>Creates a person.</summary>
    /// <remarks>
-   /// A supplied imageUrl must refer to an existing image. A missing value means no image.
+   /// The client normally supplies the UUID. The server generates one if the id
+   /// is missing or contains only zeros.
+   ///
+   /// To store a person with an image, upload the image first and send the
+   /// returned imageUrl. Null, an empty text or a missing imageUrl means that
+   /// the person has no image.
+   ///
+   /// Possible codes for status 400:
+   /// - person.first_name_too_short, person.first_name_too_long
+   /// - person.last_name_too_short, person.last_name_too_long
+   /// - common.email_invalid, common.phone_invalid
+   /// - person.image_url_invalid
+   ///
+   /// A missing or empty firstName or lastName also returns 400. That response
+   /// lists the affected fields and contains no code.
    /// </remarks>
+   /// <param name="dto">The person to create.</param>
+   /// <param name="ct">Cancels the operation when the client disconnects.</param>
+   /// <response code="201">The created person. Location contains its URL.</response>
+   /// <response code="400">A value is missing or invalid. Nothing was stored.</response>
+   /// <response code="409">The UUID is already in use. Code: person.id_exists.</response>
    [HttpPost(Name = "People_Create")]
-   [Consumes("application/json")]
-   [ProducesResponseType(typeof(PersonDto), StatusCodes.Status201Created)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+   [Consumes(MediaTypeNames.Application.Json)]
+   [ProducesResponseType(
+      typeof(PersonDto), StatusCodes.Status201Created,
+      MediaTypeNames.Application.Json
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status400BadRequest,
+      MediaTypeNames.Application.ProblemJson
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status409Conflict,
+      MediaTypeNames.Application.ProblemJson
+   )]
    public async Task<ActionResult<PersonDto>> CreateAsync(
       [FromBody] PersonDto dto,
       CancellationToken ct
@@ -86,16 +151,41 @@ public sealed class PeopleController(
       );
    }
 
-   /// <summary>Replaces the editable properties of an existing person.</summary>
+   /// <summary>Replaces the data of an existing person.</summary>
    /// <remarks>
-   /// The UUID in the route identifies the resource. Null or a missing imageUrl
-   /// clears the reference and leaves the image file in storage.
+   /// PUT replaces all values. A missing email, phone or imageUrl is stored as
+   /// null. The UUID in the route selects the person. The id in the body is
+   /// ignored.
+   ///
+   /// Handling of imageUrl:
+   /// - Keep the image: send the current imageUrl.
+   /// - Replace the image: upload the new image first and send its imageUrl.
+   /// - Remove the image: send null or omit imageUrl.
+   ///
+   /// The previous image file remains in storage.
+   ///
+   /// Status 400 uses the same codes as POST /people.
    /// </remarks>
+   /// <param name="id">UUID of the person to replace.</param>
+   /// <param name="dto">The complete new data of the person.</param>
+   /// <param name="ct">Cancels the operation when the client disconnects.</param>
+   /// <response code="200">The updated person.</response>
+   /// <response code="400">A value is missing or invalid. The person is unchanged.</response>
+   /// <response code="404">No person has this UUID. Code: person.not_found.</response>
    [HttpPut("{id:guid}", Name = "People_Update")]
-   [Consumes("application/json")]
-   [ProducesResponseType(typeof(PersonDto), StatusCodes.Status200OK)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+   [Consumes(MediaTypeNames.Application.Json)]
+   [ProducesResponseType(
+      typeof(PersonDto), StatusCodes.Status200OK,
+      MediaTypeNames.Application.Json
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status400BadRequest,
+      MediaTypeNames.Application.ProblemJson
+   )]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status404NotFound,
+      MediaTypeNames.Application.ProblemJson
+   )]
    public async Task<ActionResult<PersonDto>> UpdateAsync(
       [FromRoute] Guid id,
       [FromBody] PersonDto dto,
@@ -108,10 +198,18 @@ public sealed class PeopleController(
       return Ok(WithAbsoluteImageUrl(result.Value));
    }
 
-   /// <summary>Deletes one person and leaves the image file in storage.</summary>
+   /// <summary>Deletes one person.</summary>
+   /// <remarks>The image file remains in storage.</remarks>
+   /// <param name="id">UUID of the person to delete.</param>
+   /// <param name="ct">Cancels the operation when the client disconnects.</param>
+   /// <response code="204">The person was deleted. The response has no body.</response>
+   /// <response code="404">No person has this UUID. Code: person.not_found.</response>
    [HttpDelete("{id:guid}", Name = "People_Delete")]
    [ProducesResponseType(StatusCodes.Status204NoContent)]
-   [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+   [ProducesResponseType(
+      typeof(ProblemDetails), StatusCodes.Status404NotFound,
+      MediaTypeNames.Application.ProblemJson
+   )]
    public async Task<IActionResult> DeleteAsync(
       [FromRoute] Guid id,
       CancellationToken ct
@@ -152,4 +250,11 @@ public sealed class PeopleController(
  * - Die Antwort ergänzt Schema und Host der aktuellen Anfrage.
  * - Die Route bestimmt beim Update die zu ändernde Person; die Id im JSON-Objekt
  *   wird nicht als zweite Ressourcenadresse verwendet.
+ * - Die XML-Kommentare erscheinen in Swagger. Sie beschreiben den Vertrag aus
+ *   Sicht des Clients: Was wird gesendet, was kommt zurück, welche Fehler gibt es?
+ * - Consumes legt fest, welches Format ein Endpunkt annimmt.
+ * - ProducesResponseType nennt zu jedem Statuscode den Typ und das Format der
+ *   Antwort: JSON für Daten und application/problem+json für Fehler.
+ * - Ein allgemeines Produces fehlt bewusst. Es würde das Format der Fehler
+ *   ebenfalls auf application/json setzen.
  */

@@ -38,7 +38,10 @@ public static class DiRoot {
          options.SwaggerDoc("v1", new OpenApiInfo {
             Title = "PeopleApi",
             Version = "v1",
-            Description = "JSON-based People CRUD with separate image upload"
+            Description = "Server for the Android project A5_10_PeopleRetrofit. "
+               + "Upload an image with POST /images first. Then send the returned "
+               + "imageUrl with the person. Errors are returned as ProblemDetails. "
+               + "The property code identifies the error."
          });
 
          options.SupportNonNullableReferenceTypes();
